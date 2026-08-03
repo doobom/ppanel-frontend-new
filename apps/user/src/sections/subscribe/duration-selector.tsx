@@ -40,7 +40,7 @@ const DurationSelector: React.FC<DurationSelectorProps> = ({
     <div className="relative">
       <RadioGroupItem className="peer sr-only" id={value} value={value} />
       <Label
-        className="relative flex h-full flex-col items-center justify-center gap-2 rounded-md border-2 border-muted bg-popover p-2 hover:bg-accent hover:text-accent-foreground peer-data-[state=checked]:border-primary"
+        className="relative flex h-full flex-col items-center justify-center gap-2 rounded-md border-2 border-muted bg-popover p-2 text-popover-foreground hover:bg-accent hover:text-accent-foreground peer-data-[state=checked]:border-primary peer-data-[state=checked]:bg-primary/10 peer-data-[state=checked]:text-foreground"
         htmlFor={value}
       >
         {label}
@@ -53,6 +53,8 @@ const DurationSelector: React.FC<DurationSelectorProps> = ({
   )?.discount;
   const discountPercentage = currentDiscount ? 100 - currentDiscount : 0;
 
+  const hasQuantityOne = discounts?.some((item) => item.quantity === 1);
+
   return (
     <>
       <div className="font-semibold">
@@ -63,7 +65,7 @@ const DurationSelector: React.FC<DurationSelectorProps> = ({
         onValueChange={handleChange}
         value={String(quantity)}
       >
-        {showOriginalPrice && unitTime !== "Minute" && (
+        {showOriginalPrice && unitTime !== "Minute" && !hasQuantityOne && (
           <DurationOption label={`1 / ${t(unitTime)}`} value="1" />
         )}
         {discounts?.map((item) => (

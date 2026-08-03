@@ -1035,6 +1035,20 @@ declare namespace API {
     protocols: Protocol[];
   };
 
+  type GetServerNodeConfigParams = {
+    server_id: number;
+  };
+
+  type GetServerNodeConfigRequest = {
+    server_id: number;
+  };
+
+  type GetServerNodeConfigResponse = {
+    global: ServerNodeConfigValues;
+    override: ServerNodeConfigOverride;
+    effective: ServerNodeConfigValues;
+  };
+
   type GetSubscribeApplicationListParams = {
     page: number;
     size: number;
@@ -1131,6 +1145,7 @@ declare namespace API {
     unscoped?: boolean;
     subscribe_id?: number;
     user_subscribe_id?: number;
+    user_subscribe_token?: string;
   };
 
   type GetUserListRequest = {
@@ -1141,6 +1156,7 @@ declare namespace API {
     unscoped?: boolean;
     subscribe_id?: number;
     user_subscribe_id?: number;
+    user_subscribe_token?: string;
   };
 
   type GetUserListResponse = {
@@ -1379,6 +1395,7 @@ declare namespace API {
   type NodeDNS = {
     proto: string;
     address: string;
+    server_name?: string;
     domains: string[];
   };
 
@@ -1387,8 +1404,61 @@ declare namespace API {
     protocol: string;
     address: string;
     port: number;
+    user?: string;
     password: string;
+    uuid?: string;
+    cipher?: string;
+    plugin?: string;
+    plugin_opts?: Record<string, unknown> | string;
+    security?: string;
+    sni?: string;
+    alpn?: string[];
+    allow_insecure?: boolean;
+    fingerprint?: string;
+    transport?: string;
+    host?: string;
+    path?: string;
+    service_name?: string;
+    xhttp_mode?: string;
+    xhttp_extra?: string;
+    flow?: string;
+    encryption?: string;
+    encryption_mode?: string;
+    encryption_rtt?: string;
+    encryption_ticket?: string;
+    encryption_client_padding?: string;
+    encryption_password?: string;
+    multiplex?: string;
+    uot?: boolean;
+    uot_version?: number;
+    congestion_controller?: string;
+    udp_stream?: boolean;
+    reduce_rtt?: boolean;
+    heartbeat?: number;
+    reality_public_key?: string;
+    reality_short_id?: string;
+    spider_x?: string;
+    settings?: string;
+    stream_settings?: string;
     rules: string[];
+  };
+
+  type ServerNodeConfigValues = {
+    ip_strategy: string;
+    dns: NodeDNS[];
+    block: string[];
+    outbound: NodeOutbound[];
+  };
+
+  type ServerNodeConfigOverride = {
+    inherit_ip_strategy: boolean;
+    ip_strategy: string;
+    inherit_dns: boolean;
+    dns: NodeDNS[];
+    inherit_block: boolean;
+    block: string[];
+    inherit_outbound: boolean;
+    outbound: NodeOutbound[];
   };
 
   type NodeRelay = {
@@ -1540,9 +1610,13 @@ declare namespace API {
   type Protocol = {
     type: string;
     port: number;
+    version?: number;
+    mode?: string;
     enable: boolean;
     security?: string;
+    network?: string;
     sni?: string;
+    alpn?: string[];
     allow_insecure?: boolean;
     fingerprint?: string;
     reality_server_addr?: string;
@@ -1556,24 +1630,36 @@ declare namespace API {
     service_name?: string;
     cipher?: string;
     server_key?: string;
+    plugin?: string;
+    plugin_opts?: Record<string, unknown> | string;
     flow?: string;
+    uot?: boolean;
+    uot_version?: number;
+    accept_proxy_protocol?: boolean;
     hop_ports?: string;
     hop_interval?: number;
     obfs_password?: string;
     disable_sni?: boolean;
     reduce_rtt?: boolean;
+    heartbeat?: number;
     udp_relay_mode?: string;
     congestion_controller?: string;
+    quic_congestion_control?: string;
     /** mux, eg: off/low/medium/high */
     multiplex?: string;
     /** padding scheme */
     padding_scheme?: string;
+    traffic_pattern?: string;
+    user_hint_is_mandatory?: boolean;
     /** upload speed limit */
     up_mbps?: number;
     /** download speed limit */
     down_mbps?: number;
     /** obfs, 'none', 'http', 'tls' */
     obfs?: string;
+    protocol?: string;
+    protocol_param?: string;
+    obfs_param?: string;
     /** obfs host */
     obfs_host?: string;
     /** obfs path */
@@ -1598,6 +1684,8 @@ declare namespace API {
     encryption_client_padding?: string;
     /** encryption password */
     encryption_password?: string;
+    ech_enable?: boolean;
+    ech_server_name?: string;
     /** Traffic ratio, default is 1 */
     ratio?: number;
     /** Certificate mode, `none`｜`http`｜`dns`｜`self` */
@@ -2060,6 +2148,7 @@ declare namespace API {
     pan_domain: boolean;
     user_agent_limit: boolean;
     user_agent_list: string;
+    show_tutorial?: boolean;
   };
 
   type SubscribeDiscount = {
@@ -2310,6 +2399,18 @@ declare namespace API {
     address: string;
     sort?: number;
     protocols: Protocol[];
+  };
+
+  type UpdateServerNodeConfigRequest = {
+    server_id: number;
+    inherit_ip_strategy: boolean;
+    ip_strategy: string;
+    inherit_dns: boolean;
+    dns: NodeDNS[];
+    inherit_block: boolean;
+    block: string[];
+    inherit_outbound: boolean;
+    outbound: NodeOutbound[];
   };
 
   type UpdateSubscribeApplicationRequest = {

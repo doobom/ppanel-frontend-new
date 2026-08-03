@@ -50,17 +50,13 @@ export const Route = createRootRouteWithContext()({
           <meta content={description} name="description" />
           <meta content={keywords} name="keywords" />
           <link href={url} rel="canonical" />
-          <link href={logo} rel="icon" type="image/*" />
+          <link href={logo} rel="icon" />
           <link href={logo} rel="apple-touch-icon" sizes="180x180" />
           <link href="/site.webmanifest" rel="manifest" />
         </Helmet>
         <NavigationProgress />
         <Outlet />
         <Toaster closeButton richColors />
-        <div
-          dangerouslySetInnerHTML={{ __html: common?.site.custom_html || "" }}
-          id="custom_html"
-        />
         <TanStackDevtools
           config={{
             position: "bottom-right",

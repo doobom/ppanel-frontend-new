@@ -13,7 +13,8 @@ import { useGlobalStore } from "@/stores/global";
 
 export const Route = createRootRouteWithContext()({
   component: () => {
-    const { common, setCommon, getUserInfo } = useGlobalStore();
+    const { common, setCommon, getUserInfo, clearUserLoading } =
+      useGlobalStore();
     useEffect(() => {
       const initializeApp = async () => {
         try {
@@ -24,6 +25,8 @@ export const Route = createRootRouteWithContext()({
           try {
             if (getCookie("Authorization")) {
               await getUserInfo();
+            } else {
+              clearUserLoading();
             }
           } catch {
             /* empty */
@@ -50,7 +53,7 @@ export const Route = createRootRouteWithContext()({
           <meta content={description} name="description" />
           <meta content={keywords} name="keywords" />
           <link href={url} rel="canonical" />
-          <link href={logo} rel="icon" type="image/*" />
+          <link href={logo} rel="icon" />
           <link href={logo} rel="apple-touch-icon" sizes="180x180" />
           <link href="/site.webmanifest" rel="manifest" />
         </Helmet>

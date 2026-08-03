@@ -44,7 +44,7 @@ import { EnhancedInput } from "@workspace/ui/composed/enhanced-input";
 import { Icon } from "@workspace/ui/composed/icon";
 import { cn } from "@workspace/ui/lib/utils";
 import { useEffect, useState } from "react";
-import { useForm, useWatch } from "react-hook-form";
+import { type Resolver, useForm, useWatch } from "react-hook-form";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { useNode } from "@/stores/node";
@@ -54,8 +54,76 @@ import {
   getLabel,
   getProtocolDefaultConfig,
   protocols as PROTOCOLS,
+  type ProtocolType,
   useProtocolFields,
 } from "./form-schema";
+
+function getFieldLabel(field: FieldConfig) {
+  return (
+    <>
+      {field.label}
+      {field.required ? (
+        <span aria-hidden="true" className="ml-1 text-destructive">
+          *
+        </span>
+      ) : null}
+    </>
+  );
+}
+
+function getVisibleRequiredFields(
+  fields: FieldConfig[],
+  protocolData: Record<string, any>
+) {
+  return fields.filter(
+    (field) =>
+      field.required && (!field.condition || field.condition(protocolData, {}))
+  );
+}
+
+function normalizeMultiplexValue(
+  protocolType: ProtocolType,
+  value: unknown,
+  fallback: unknown
+) {
+  const raw = String(value || fallback || "").trim();
+  if (protocolType !== "mieru") {
+    return raw || "none";
+  }
+
+  switch (raw.toUpperCase()) {
+    case "NONE":
+    case "OFF":
+    case "MULTIPLEXING_OFF":
+      return "MULTIPLEXING_OFF";
+    case "":
+    case "LOW":
+    case "MULTIPLEXING_LOW":
+      return "MULTIPLEXING_LOW";
+    case "MIDDLE":
+    case "MEDIUM":
+    case "MULTIPLEXING_MIDDLE":
+      return "MULTIPLEXING_MIDDLE";
+    case "HIGH":
+    case "MULTIPLEXING_HIGH":
+      return "MULTIPLEXING_HIGH";
+    default:
+      return raw;
+  }
+}
+
+const PRESERVED_HIDDEN_PROTOCOL_FIELDS = new Set([
+  "server_key",
+  "reality_private_key",
+  "reality_public_key",
+  "reality_short_id",
+  "encryption_ticket",
+  "encryption_server_padding",
+  "encryption_private_key",
+  "encryption_client_padding",
+  "encryption_password",
+  "obfs_password",
+]);
 
 function DynamicField({
   field,
@@ -88,7 +156,7 @@ function DynamicField({
           {...commonProps}
           render={({ field: fieldProps }) => (
             <FormItem>
-              <FormLabel>{field.label}</FormLabel>
+              <FormLabel>{getFieldLabel(field)}</FormLabel>
               <FormControl>
                 <EnhancedInput
                   {...fieldProps}
@@ -178,7 +246,7 @@ function DynamicField({
           {...commonProps}
           render={({ field: fieldProps }) => (
             <FormItem>
-              <FormLabel>{field.label}</FormLabel>
+              <FormLabel>{getFieldLabel(field)}</FormLabel>
               <FormControl>
                 <EnhancedInput
                   {...fieldProps}
@@ -207,11 +275,40 @@ function DynamicField({
           {...commonProps}
           render={({ field: fieldProps }) => (
             <FormItem>
-              <FormLabel>{field.label}</FormLabel>
+              <FormLabel>{getFieldLabel(field)}</FormLabel>
               <FormControl>
                 <Select
-                  onValueChange={(v) => fieldProps.onChange(v)}
-                  value={fieldProps.value ?? field.defaultValue}
+                  onValueChange={(value) => {
+                    fieldProps.onChange(value);
+                    if (field.name === "security") {
+                      if (
+                        value === "tls" &&
+                        protocolData.cert_mode === "none"
+                      ) {
+                        form.setValue(
+                          `protocols.${protocolIndex}.cert_mode`,
+                          "self"
+                        );
+                      }
+                      if (value === "reality") {
+                        form.setValue(
+                          `protocols.${protocolIndex}.transport`,
+                          "tcp"
+                        );
+                        form.setValue(
+                          `protocols.${protocolIndex}.cert_mode`,
+                          "none"
+                        );
+                      }
+                    }
+                    if (field.name === "plugin" && value === "none") {
+                      form.setValue(
+                        `protocols.${protocolIndex}.plugin_opts`,
+                        null
+                      );
+                    }
+                  }}
+                  value={String(fieldProps.value ?? field.defaultValue ?? "")}
                 >
                   <FormControl>
                     <SelectTrigger>
@@ -239,7 +336,7 @@ function DynamicField({
           {...commonProps}
           render={({ field: fieldProps }) => (
             <FormItem>
-              <FormLabel>{field.label}</FormLabel>
+              <FormLabel>{getFieldLabel(field)}</FormLabel>
               <FormControl>
                 <div className="pt-2">
                   <Switch
@@ -260,7 +357,7 @@ function DynamicField({
           {...commonProps}
           render={({ field: fieldProps }) => (
             <FormItem className="col-span-2">
-              <FormLabel>{field.label}</FormLabel>
+              <FormLabel>{getFieldLabel(field)}</FormLabel>
               <FormControl>
                 <textarea
                   {...fieldProps}
@@ -268,6 +365,65 @@ function DynamicField({
                   onChange={(e) => fieldProps.onChange(e.target.value)}
                   placeholder={field.placeholder}
                   value={fieldProps.value ?? ""}
+                />
+              </FormControl>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+      );
+
+    case "string-list":
+      return (
+        <FormField
+          {...commonProps}
+          render={({ field: fieldProps }) => (
+            <FormItem className="col-span-2">
+              <FormLabel>{getFieldLabel(field)}</FormLabel>
+              <FormControl>
+                <textarea
+                  className="flex min-h-20 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+                  onChange={(event) =>
+                    fieldProps.onChange(
+                      event.target.value
+                        .split("\n")
+                        .map((value) => value.trim())
+                        .filter(Boolean)
+                    )
+                  }
+                  placeholder={field.placeholder}
+                  value={
+                    Array.isArray(fieldProps.value)
+                      ? fieldProps.value.join("\n")
+                      : ""
+                  }
+                />
+              </FormControl>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+      );
+
+    case "json":
+      return (
+        <FormField
+          {...commonProps}
+          render={({ field: fieldProps }) => (
+            <FormItem className="col-span-2">
+              <FormLabel>{getFieldLabel(field)}</FormLabel>
+              <FormControl>
+                <textarea
+                  className="flex min-h-32 w-full rounded-md border border-input bg-background px-3 py-2 font-mono text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+                  onChange={(event) => fieldProps.onChange(event.target.value)}
+                  placeholder={field.placeholder}
+                  value={
+                    typeof fieldProps.value === "string"
+                      ? fieldProps.value
+                      : fieldProps.value
+                        ? JSON.stringify(fieldProps.value, null, 2)
+                        : ""
+                  }
                 />
               </FormControl>
               <FormMessage />
@@ -362,8 +518,10 @@ export default function ServerForm(props: {
   const { isProtocolUsedInNodes } = useNode();
   const PROTOCOL_FIELDS = useProtocolFields();
 
-  const form = useForm({
-    resolver: zodResolver(formSchema),
+  const form = useForm<Record<string, any>>({
+    resolver: zodResolver(formSchema) as unknown as Resolver<
+      Record<string, any>
+    >,
     defaultValues: {
       name: "",
       address: "",
@@ -387,25 +545,179 @@ export default function ServerForm(props: {
         ...initialValues,
         protocols: PROTOCOLS.map((type) => {
           const existingProtocol = initialValues.protocols?.find(
-            (p) => p.type === type
+            (protocol) =>
+              protocol.type === type ||
+              (type === "hysteria2" && protocol.type === "hysteria")
           );
           const defaultConfig = getProtocolDefaultConfig(type);
-          return existingProtocol
-            ? { ...defaultConfig, ...existingProtocol }
-            : defaultConfig;
+          if (!existingProtocol) return defaultConfig;
+
+          const merged = {
+            ...defaultConfig,
+            ...existingProtocol,
+            type,
+            transport:
+              existingProtocol.transport === "websocket"
+                ? "ws"
+                : existingProtocol.transport,
+            plugin: existingProtocol.plugin || "none",
+            multiplex: normalizeMultiplexValue(
+              type,
+              existingProtocol.multiplex,
+              defaultConfig.multiplex
+            ),
+          };
+          if (["hysteria2", "tuic", "naive", "trojan"].includes(type)) {
+            merged.security = "tls";
+            if (!merged.cert_mode || merged.cert_mode === "none") {
+              merged.cert_mode = "self";
+            }
+          }
+          if (
+            type === "anytls" &&
+            !["tls", "reality"].includes(String(merged.security))
+          ) {
+            merged.security = "tls";
+            merged.cert_mode = "self";
+          }
+          if (merged.security === "reality") {
+            merged.transport = "tcp";
+            merged.cert_mode = "none";
+          }
+          return merged;
         }),
       });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialValues]);
 
-  async function handleSubmit(values: Record<string, any>) {
-    const filteredProtocols = (values?.protocols || []).filter(
-      (protocol: any) => {
-        const port = Number(protocol?.port);
-        return protocol && Number.isFinite(port) && port > 0 && port <= 65_535;
+  function validateEnabledProtocols(values: Record<string, any>) {
+    let firstInvalidProtocol: ProtocolType | undefined;
+
+    for (const [index, protocol] of (values?.protocols || []).entries()) {
+      if (!protocol?.enable) continue;
+
+      const protocolType = protocol.type as ProtocolType;
+      const fields = PROTOCOL_FIELDS[protocolType] || [];
+      const requiredFields = getVisibleRequiredFields(fields, protocol);
+
+      for (const field of requiredFields) {
+        const value = protocol[field.name];
+        const fieldPath = `protocols.${index}.${field.name}` as any;
+
+        if (field.type === "number") {
+          const numericValue =
+            typeof value === "number" ? value : Number(value ?? Number.NaN);
+          const hasValue = Number.isFinite(numericValue);
+          const inMinRange =
+            field.min === undefined || numericValue >= field.min;
+          const inMaxRange =
+            field.max === undefined || numericValue <= field.max;
+
+          if (!(hasValue && inMinRange && inMaxRange)) {
+            form.setError(fieldPath, {
+              type: "manual",
+              message: t(
+                "validation.requiredNumberField",
+                "{{field}} is required and must be between {{min}} and {{max}}",
+                {
+                  field: field.label,
+                  min: field.min ?? 0,
+                  max: field.max ?? 65_535,
+                }
+              ),
+            });
+            firstInvalidProtocol ??= protocolType;
+          }
+          continue;
+        }
+
+        if (field.type === "select") {
+          const hasValue = typeof value === "string" && value.trim().length > 0;
+          const isAllowed =
+            !field.options || (hasValue && field.options.includes(value));
+
+          if (!(hasValue && isAllowed)) {
+            form.setError(fieldPath, {
+              type: "manual",
+              message: t(
+                "validation.requiredSelectField",
+                "{{field}} is required",
+                { field: field.label }
+              ),
+            });
+            firstInvalidProtocol ??= protocolType;
+          }
+          continue;
+        }
+
+        const hasValue =
+          typeof value === "string"
+            ? value.trim().length > 0
+            : value !== null && value !== undefined;
+
+        if (!hasValue) {
+          form.setError(fieldPath, {
+            type: "manual",
+            message: t("validation.requiredField", "{{field}} is required", {
+              field: field.label,
+            }),
+          });
+          firstInvalidProtocol ??= protocolType;
+        }
       }
-    );
+    }
+
+    if (firstInvalidProtocol) {
+      setAccordionValue(firstInvalidProtocol);
+      return false;
+    }
+
+    return true;
+  }
+
+  async function handleSubmit(values: Record<string, any>) {
+    form.clearErrors();
+
+    if (!validateEnabledProtocols(values)) {
+      return;
+    }
+
+    const filteredProtocols = (values?.protocols || [])
+      .filter((protocol: any) => protocol?.enable)
+      .map((protocol: any) => {
+        const protocolType = protocol.type as ProtocolType;
+        const fields = PROTOCOL_FIELDS[protocolType] || [];
+        const fieldNames = [...new Set(fields.map((field) => field.name))];
+        const hiddenFieldNames = new Set(
+          fieldNames.filter((name) => {
+            const sameName = fields.filter((field) => field.name === name);
+            return sameName.every(
+              (field) => field.condition && !field.condition(protocol, {})
+            );
+          })
+        );
+        const normalized = Object.fromEntries(
+          Object.entries(protocol).filter(([key]) => {
+            if (
+              hiddenFieldNames.has(key) &&
+              !PRESERVED_HIDDEN_PROTOCOL_FIELDS.has(key)
+            ) {
+              return false;
+            }
+
+            return true;
+          })
+        );
+        if (normalized.plugin === "none") {
+          normalized.plugin = undefined;
+          normalized.plugin_opts = undefined;
+        }
+        if (normalized.multiplex === "none") {
+          normalized.multiplex = undefined;
+        }
+        return normalized;
+      });
 
     const result = {
       name: values.name,
@@ -605,6 +917,15 @@ export default function ServerForm(props: {
                             )}
                             onCheckedChange={(checked) => {
                               form.setValue(`protocols.${i}.enable`, checked);
+                              if (checked) {
+                                setAccordionValue(type);
+                                return;
+                              }
+
+                              if (accordionValue === type) {
+                                setAccordionValue(undefined);
+                              }
+                              form.clearErrors(`protocols.${i}` as any);
                             }}
                             onClick={(e) => e.stopPropagation()}
                           />
