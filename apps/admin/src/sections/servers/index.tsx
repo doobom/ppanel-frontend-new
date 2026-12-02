@@ -2,27 +2,36 @@
 
 import { Badge } from "@workspace/ui/components/badge";
 import { Button } from "@workspace/ui/components/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@workspace/ui/components/dropdown-menu";
 import { ConfirmButton } from "@workspace/ui/composed/confirm-button";
+import { Icon } from "@workspace/ui/composed/icon";
 import {
   ProTable,
   type ProTableActions,
 } from "@workspace/ui/composed/pro-table/pro-table";
 import { cn } from "@workspace/ui/lib/utils";
 import {
-  createServer,
-  deleteServer,
-  filterServerList,
+  postServerCreate as createServer,
+  postServerOpenApiDelete as deleteServer,
+  getServerList as filterServerList,
   getServerNodeConfig,
-  resetSortWithServer,
-  updateServer,
-  updateServerNodeConfig,
-} from "@workspace/ui/services/admin/server";
+  postServerServerSort as resetSortWithServer,
+  postServerUpdate as updateServer,
+  postServerNodeConfigUpdate as updateServerNodeConfig,
+} from "@workspace/ui/services/admin/admin";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { useNode } from "@/stores/node";
 import { useServer } from "@/stores/server";
 import DynamicMultiplier from "./dynamic-multiplier";
+import { copyListener } from "./form-schema/listeners";
 import OnlineUsersCell from "./online-users-cell";
 import ServerConfig from "./server-config";
 import ServerForm from "./server-form";
@@ -82,13 +91,167 @@ function RegionIpCell({
   );
 }
 
+function ServerMoreActions({
+  server,
+  loading,
+  referencedByNodes,
+  listenerIdSupported,
+  onEdit,
+  onCopy,
+  onDelete,
+}: {
+  server: API.Server;
+  loading: boolean;
+  referencedByNodes: boolean;
+  listenerIdSupported: boolean;
+  onEdit: (values: Partial<API.Server>) => Promise<boolean>;
+  onCopy: () => Promise<void>;
+  onDelete: () => Promise<void>;
+}) {
+  const { t } = useTranslation("servers");
+  const editRef = useRef<HTMLButtonElement>(null);
+  const connectRef = useRef<HTMLButtonElement>(null);
+  const deleteRef = useRef<HTMLButtonElement>(null);
+
+  return (
+    <>
+      <DropdownMenu modal={false}>
+        <DropdownMenuTrigger asChild>
+          <Button
+            aria-label={t("moreActions", "More actions")}
+            size="icon"
+            variant="outline"
+          >
+            <Icon icon="mdi:dots-horizontal" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="min-w-44">
+          <DropdownMenuItem
+            onSelect={(event) => {
+              event.preventDefault();
+              editRef.current?.click();
+            }}
+          >
+            <Icon icon="mdi:pencil-outline" />
+            {t("edit", "Edit")}
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            onSelect={(event) => {
+              event.preventDefault();
+              connectRef.current?.click();
+            }}
+          >
+            <Icon icon="mdi:console-line" />
+            {t("connect", "Connect")}
+          </DropdownMenuItem>
+          <DropdownMenuItem disabled={loading} onSelect={onCopy}>
+            <Icon icon="mdi:content-copy" />
+            {t("copy", "Copy")}
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem
+            disabled={referencedByNodes}
+            onSelect={(event) => {
+              event.preventDefault();
+              deleteRef.current?.click();
+            }}
+            variant="destructive"
+          >
+            <Icon icon="mdi:trash-can-outline" />
+            {t("delete", "Delete")}
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+
+      <ServerForm
+        initialValues={server}
+        listenerIdSupported={listenerIdSupported}
+        loading={loading}
+        onSubmit={onEdit}
+        title={t("drawerEditTitle", "Edit Server")}
+        trigger={<Button aria-hidden="true" className="hidden" ref={editRef} />}
+      />
+      <ServerInstall
+        server={server}
+        trigger={
+          <Button aria-hidden="true" className="hidden" ref={connectRef} />
+        }
+      />
+      <ConfirmButton
+        cancelText={t("cancel", "Cancel")}
+        confirmText={t("confirm", "Confirm")}
+        description={t("confirmDeleteDesc", "This action cannot be undone.")}
+        onConfirm={onDelete}
+        title={t("confirmDeleteTitle", "Delete this server?")}
+        trigger={
+          <Button aria-hidden="true" className="hidden" ref={deleteRef} />
+        }
+      />
+    </>
+  );
+}
+
 export default function Servers() {
   const { t } = useTranslation("servers");
-  const { isServerReferencedByNodes } = useNode();
+  const { isServerReferencedByNodes, fetchNodes } = useNode();
   const { fetchServers } = useServer();
 
   const [loading, setLoading] = useState(false);
+  const [listenerIdSupported, setListenerIdSupported] = useState(false);
   const ref = useRef<ProTableActions>(null);
+
+  async function copyServer(row: API.Server) {
+    setLoading(true);
+    const {
+      id: _id,
+      created_at: _created_at,
+      updated_at: _updated_at,
+      last_reported_at: _last_reported_at,
+      status: _status,
+      ...others
+    } = row as Record<string, unknown>;
+    try {
+      const body: API.CreateServerRequest = {
+        name: others.name as string,
+        country: others.country as string,
+        city: others.city as string,
+        address: others.address as string,
+        ...((listenerIdSupported || row.listener_revision) && {
+          listener_mode: !!row.listener_mode,
+        }),
+        protocols: (row.protocols || []).map(copyListener),
+      };
+      const [createResp, configResp] = await Promise.all([
+        createServer(body),
+        getServerNodeConfig({ server_id: row.id }),
+      ]);
+      const createData = createResp.data as API.ResponseSuccessBean & {
+        data?: { id?: number };
+      };
+      const newServerId = createData.data?.id;
+      const override = configResp.data?.data?.override;
+
+      if (newServerId && override) {
+        await updateServerNodeConfig({
+          server_id: newServerId,
+          inherit_ip_strategy: override.inherit_ip_strategy,
+          ip_strategy: override.ip_strategy,
+          inherit_dns: override.inherit_dns,
+          dns: override.dns || [],
+          inherit_block: override.inherit_block,
+          block: override.block || [],
+          inherit_outbound: override.inherit_outbound,
+          outbound: override.outbound || [],
+        });
+      }
+
+      toast.success(t("copied", "Copied"));
+      ref.current?.refresh();
+      fetchServers();
+    } finally {
+      setLoading(false);
+    }
+  }
 
   return (
     <div className="space-y-4">
@@ -100,11 +263,21 @@ export default function Servers() {
         action={ref}
         actions={{
           render: (row) => [
-            <ServerForm
-              initialValues={row}
-              key="edit"
+            <ServerNodeConfig key="node-config" server={row} />,
+            <ServerMoreActions
+              key="more"
+              listenerIdSupported={
+                listenerIdSupported || !!row.listener_revision
+              }
               loading={loading}
-              onSubmit={async (values) => {
+              onCopy={() => copyServer(row)}
+              onDelete={async () => {
+                await deleteServer({ id: row.id } as API.DeleteServerRequest);
+                toast.success(t("deleted", "Deleted"));
+                ref.current?.refresh();
+                fetchServers();
+              }}
+              onEdit={async (values) => {
                 setLoading(true);
                 try {
                   await updateServer({
@@ -116,95 +289,24 @@ export default function Servers() {
                   });
                   toast.success(t("updated", "Updated"));
                   ref.current?.refresh();
-                  fetchServers();
+                  await Promise.all([fetchServers(), fetchNodes()]);
                   setLoading(false);
                   return true;
-                } catch {
+                } catch (error) {
+                  if (
+                    (error as { response?: { status?: number } })?.response
+                      ?.status === 409
+                  ) {
+                    ref.current?.refresh();
+                    await Promise.all([fetchServers(), fetchNodes()]);
+                  }
                   setLoading(false);
                   return false;
                 }
               }}
-              title={t("drawerEditTitle", "Edit Server")}
-              trigger={t("edit", "Edit")}
+              referencedByNodes={isServerReferencedByNodes(row.id)}
+              server={row}
             />,
-            <ServerInstall key="install" server={row} />,
-            <ServerNodeConfig key="node-config" server={row} />,
-            <ConfirmButton
-              cancelText={t("cancel", "Cancel")}
-              confirmText={t("confirm", "Confirm")}
-              description={t(
-                "confirmDeleteDesc",
-                "This action cannot be undone."
-              )}
-              key="delete"
-              onConfirm={async () => {
-                await deleteServer({ id: row.id } as API.DeleteServerRequest);
-                toast.success(t("deleted", "Deleted"));
-                ref.current?.refresh();
-                fetchServers();
-              }}
-              title={t("confirmDeleteTitle", "Delete this server?")}
-              trigger={
-                <Button
-                  disabled={isServerReferencedByNodes(row.id)}
-                  variant="destructive"
-                >
-                  {t("delete", "Delete")}
-                </Button>
-              }
-            />,
-            <Button
-              key="copy"
-              onClick={async () => {
-                setLoading(true);
-                const {
-                  id: _id,
-                  created_at: _created_at,
-                  updated_at: _updated_at,
-                  last_reported_at: _last_reported_at,
-                  status: _status,
-                  ...others
-                } = row as Record<string, unknown>;
-                const body: API.CreateServerRequest = {
-                  name: others.name as string,
-                  country: others.country as string,
-                  city: others.city as string,
-                  address: others.address as string,
-                  protocols: (others.protocols as API.Protocol[]) || [],
-                };
-                try {
-                  const [createResp, configResp] = await Promise.all([
-                    createServer(body),
-                    getServerNodeConfig({ server_id: row.id }),
-                  ]);
-                  const newServerId = createResp.data?.data?.id;
-                  const override = configResp.data?.data?.override;
-
-                  if (newServerId && override) {
-                    await updateServerNodeConfig({
-                      server_id: newServerId,
-                      inherit_ip_strategy: override.inherit_ip_strategy,
-                      ip_strategy: override.ip_strategy,
-                      inherit_dns: override.inherit_dns,
-                      dns: override.dns || [],
-                      inherit_block: override.inherit_block,
-                      block: override.block || [],
-                      inherit_outbound: override.inherit_outbound,
-                      outbound: override.outbound || [],
-                    });
-                  }
-
-                  toast.success(t("copied", "Copied"));
-                  ref.current?.refresh();
-                  fetchServers();
-                } finally {
-                  setLoading(false);
-                }
-              }}
-              variant="outline"
-            >
-              {t("copy", "Copy")}
-            </Button>,
           ],
           batchRender(rows) {
             const hasReferencedServers = rows.some((row) =>
@@ -266,13 +368,23 @@ export default function Servers() {
               if (!list.length) return "—";
               return (
                 <div className="flex flex-col gap-1">
-                  {list.map((p, idx) => {
+                  {list.map((p) => {
                     const ratio = Number(p.ratio ?? 1) || 1;
                     return (
-                      <div className="flex items-center gap-2" key={idx}>
+                      <div
+                        className="flex items-center gap-2"
+                        key={p.listener_id || p.type}
+                      >
                         <Badge variant="outline">{ratio.toFixed(2)}x</Badge>
                         <Badge variant="secondary">{p.type}</Badge>
                         <Badge variant="secondary">{p.port}</Badge>
+                        {p.listener_id && (
+                          <span className="text-muted-foreground text-xs">
+                            {[p.transport, p.path || p.service_name]
+                              .filter(Boolean)
+                              .join(" ")}
+                          </span>
+                        )}
                       </div>
                     );
                   })}
@@ -334,6 +446,7 @@ export default function Servers() {
             header: t("onlineUsers", "Online Users"),
             cell: ({ row }) => (
               <OnlineUsersCell
+                protocols={row.original.protocols}
                 status={row.original.status as API.ServerStatus}
               />
             ),
@@ -344,6 +457,7 @@ export default function Servers() {
           toolbar: (
             <div className="flex gap-2">
               <ServerForm
+                listenerIdSupported={listenerIdSupported}
                 loading={loading}
                 onSubmit={async (values) => {
                   setLoading(true);
@@ -410,6 +524,10 @@ export default function Servers() {
             search: filter?.search || undefined,
           });
           const list = (data?.data?.list || []) as API.Server[];
+          setListenerIdSupported(
+            data?.data?.listener_id_supported === true ||
+              list.some((row) => (row.listener_revision || 0) > 0)
+          );
           const total = (data?.data?.total ?? list.length) as number;
           return { list, total };
         }}
