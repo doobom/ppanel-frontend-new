@@ -13,8 +13,10 @@ import {
 } from "@workspace/ui/components/card";
 import { Separator } from "@workspace/ui/components/separator";
 import { Icon } from "@workspace/ui/composed/icon";
-import { queryOrderDetail } from "@workspace/ui/services/user/order";
-import { purchaseCheckout } from "@workspace/ui/services/user/portal";
+import {
+  postV1PublicPortalOrderCheckout as purchaseCheckout,
+  getV1PublicOrderDetail as queryOrderDetail,
+} from "@workspace/ui/services/user/user";
 import { formatDate } from "@workspace/ui/utils/formatting";
 import { useCountDown } from "ahooks";
 import { addMinutes, format } from "date-fns";
@@ -25,6 +27,7 @@ import { Display } from "@/components/display";
 import { SubscribeBilling } from "@/sections/subscribe/billing";
 import { SubscribeDetail } from "@/sections/subscribe/detail";
 import { useGlobalStore } from "@/stores/global";
+import { paymentReturnUrl } from "@/utils/payment-return";
 import StripePayment from "./stripe";
 
 const routeApi = getRouteApi("/(main)/payment");
@@ -57,11 +60,12 @@ export default function Page() {
 
   const { data: payment } = useQuery({
     enabled: !!order_no && data?.status === 1,
-    queryKey: ["purchaseCheckout", order_no],
+    queryKey: ["purchaseCheckout", order_no, "/payment"],
     queryFn: async () => {
+      if (!order_no) return;
       const { data } = await purchaseCheckout({
-        orderNo: order_no!,
-        returnUrl: window.location.href,
+        orderNo: order_no,
+        returnUrl: paymentReturnUrl(window.location.href, "/payment", order_no),
       });
       if (data.data?.type === "url" && data.data.checkout_url) {
         window.open(data.data.checkout_url, "_blank");
@@ -96,7 +100,7 @@ export default function Page() {
           <div className="grid gap-0.5">
             <CardTitle className="flex flex-col text-lg">
               {t("orderNumber", "Order Number")}
-              <span>{data?.orderNo}</span>
+              <span>{data?.order_no}</span>
             </CardTitle>
             <CardDescription>
               {t("createdAt", "Created At")}: {formatDate(data?.created_at)}

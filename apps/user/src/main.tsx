@@ -17,17 +17,29 @@ import { DirectionProvider } from "@workspace/ui/integrations/direction";
 import { LanguageProvider } from "@workspace/ui/integrations/language";
 import { ThemeProvider } from "@workspace/ui/integrations/theme";
 import { initializeI18n } from "@workspace/ui/lib/i18n";
-import { fallbackLng, i18nNamespaces, supportedLngs } from "./config/index.ts";
+import {
+  fallbackLng,
+  getInitialI18nNamespaces,
+  supportedLngs,
+} from "./config/index.ts";
 // Report web vitals
 import reportWebVitals from "./reportWebVitals.ts";
 import { fetchInitialConfig } from "./utils/bootstrap.ts";
 // Common utilities
 import { Logout } from "./utils/common.ts";
+import { restorePaymentPage } from "./utils/payment-return.ts";
+
+const paymentPage = restorePaymentPage(window.location.href);
+if (paymentPage) {
+  window.history.replaceState(window.history.state, "", paymentPage);
+}
 
 initializeI18n({
   supportedLngs,
   fallbackLng,
-  ns: i18nNamespaces,
+  ns: getInitialI18nNamespaces(
+    window.location.hash.slice(1).split("?")[0] || "/"
+  ),
 });
 
 // Start the global-config request now so it runs in parallel with translation

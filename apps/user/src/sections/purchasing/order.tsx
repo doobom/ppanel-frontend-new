@@ -14,9 +14,9 @@ import {
 import { Separator } from "@workspace/ui/components/separator";
 import { Icon } from "@workspace/ui/composed/icon";
 import {
-  purchaseCheckout,
-  queryPurchaseOrder,
-} from "@workspace/ui/services/user/portal";
+  postV1PublicPortalOrderCheckout as purchaseCheckout,
+  getV1PublicPortalOrderStatus as queryPurchaseOrder,
+} from "@workspace/ui/services/user/user";
 import { formatDate } from "@workspace/ui/utils/formatting";
 import { useCountDown } from "ahooks";
 import { addMinutes, format } from "date-fns";
@@ -29,6 +29,14 @@ import { SubscribeDetail } from "@/sections/subscribe/detail";
 import StripePayment from "@/sections/user/payment/stripe";
 import { useGlobalStore } from "@/stores/global";
 import { setAuthorization } from "@/utils/common";
+import { paymentReturnUrl } from "@/utils/payment-return";
+
+function guestOrderAuth(
+  orderNo: string
+): Omit<API.getV1PublicPortalOrderStatusParams, "order_no"> {
+  const saved = localStorage.getItem(orderNo);
+  return saved ? (JSON.parse(saved) ?? {}) : {};
+}
 
 export default function Order() {
   const { t } = useTranslation("order");
@@ -42,11 +50,9 @@ export default function Order() {
     queryKey: ["queryPurchaseOrder", orderNo],
     queryFn: async () => {
       if (!orderNo) return;
-      const params = localStorage.getItem(orderNo);
-      const authParams = params ? JSON.parse(params) : {};
       const { data } = await queryPurchaseOrder({
+        ...guestOrderAuth(orderNo),
         order_no: orderNo,
-        ...authParams,
       });
       if (data?.data?.status !== 1) {
         setEnabled(false);
@@ -63,11 +69,17 @@ export default function Order() {
 
   const { data: payment } = useQuery({
     enabled: !!orderNo && data?.status === 1,
-    queryKey: ["purchaseCheckout", orderNo],
+    queryKey: ["purchaseCheckout", orderNo, "/purchasing/order"],
     queryFn: async () => {
+      if (!orderNo) return;
       const { data } = await purchaseCheckout({
-        orderNo: orderNo || "",
-        returnUrl: window.location.href,
+        orderNo,
+        checkout_token: guestOrderAuth(orderNo).checkout_token,
+        returnUrl: paymentReturnUrl(
+          window.location.href,
+          "/purchasing/order",
+          orderNo
+        ),
       });
       if (data.data?.type === "url" && data.data?.checkout_url) {
         window.open(data.data.checkout_url, "_blank");
